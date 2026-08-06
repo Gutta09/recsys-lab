@@ -1,0 +1,26 @@
+# Core
+numpy>=1.26
+pandas>=2.1
+scipy>=1.11
+scikit-learn>=1.4
+
+# Models
+implicit>=0.7.2       # ALS collaborative filtering (stage 1)
+lightgbm>=4.3         # LambdaMART learning-to-rank (stage 2)
+
+# Explainability + tracking
+shap>=0.45
+mlflow>=2.12
+
+# Serving + demo
+fastapi>=0.110
+uvicorn[standard]>=0.29
+streamlit>=1.33       # optional demo UI
+
+# Notebooks + viz
+jupyter>=1.0
+matplotlib>=3.8
+seaborn>=0.13
+
+# Dev
+pytest>=8.0

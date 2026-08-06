@@ -1,0 +1,20 @@
+# Data & models (too big / regenerable)
+data/raw/
+data/processed/
+models/*.pkl
+models/*.txt
+models/*.bin
+mlruns/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.ipynb_checkpoints/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
