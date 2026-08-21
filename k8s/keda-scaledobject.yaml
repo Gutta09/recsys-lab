@@ -1,0 +1,49 @@
+# Demand-based autoscaling: scale on request rate instead of CPU.
+#
+# Why this exists next to hpa.yaml: CPU is a lagging indicator. A burst raises
+# queueing latency before it raises average CPU, so a CPU-driven HPA starts
+# adding pods only after users have already waited. Request rate is the cause
+# rather than the symptom, so scale-up begins as the burst arrives.
+#
+# IMPORTANT: KEDA creates and owns its own HPA for this Deployment. Two HPAs on
+# one target fight each other and flap, so apply *either* hpa.yaml or this file,
+# never both:
+#
+#   kubectl delete -f k8s/hpa.yaml
+#   kubectl apply  -f k8s/keda-scaledobject.yaml
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: recsys-api
+spec:
+  scaleTargetRef:
+    name: recsys-api
+  minReplicaCount: 2
+  maxReplicaCount: 10
+  # pollingInterval and cooldownPeriod are deliberately omitted: KEDA only
+  # honours them when scaling to zero, and this service holds a floor of 2.
+  # Scale timing here comes from the HPA behaviour block below.
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0
+          policies:
+            - type: Percent
+              value: 100
+              periodSeconds: 15
+        scaleDown:
+          stabilizationWindowSeconds: 300
+          policies:
+            - type: Pods
+              value: 1
+              periodSeconds: 60
+  triggers:
+    - type: prometheus
+      metadata:
+        serverAddress: http://kube-prom-kube-prometheus-prometheus.monitoring.svc:9090
+        metricName: recsys_requests_per_second
+        # Total request rate across the fleet. KEDA divides by the threshold to
+        # get a replica count, so `threshold` reads as "requests/sec per pod".
+        query: sum(rate(http_requests_total{handler="/recommend/{user_id}"}[1m]))
+        threshold: "20"

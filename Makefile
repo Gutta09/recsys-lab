@@ -5,7 +5,7 @@ HOST        ?= recsys.localtest.me
 PY          ?= .venv/bin/python
 
 .DEFAULT_GOAL := help
-.PHONY: help venv train test image cluster ingress metrics deploy load logs status url clean-cluster
+.PHONY: help venv train test image cluster ingress deploy monitoring keda load logs status url grafana prometheus clean-cluster
 
 help:
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "};{printf "  \033[36m%-14s\033[0m %s\n",$$1,$$2}'
@@ -40,6 +40,32 @@ deploy: image ## build, load into kind, and apply all manifests
 	kubectl apply -f k8s/deployment.yaml -f k8s/service.yaml -f k8s/ingress.yaml -f k8s/hpa.yaml
 	kubectl rollout restart deployment/recsys-api
 	kubectl rollout status deployment/recsys-api --timeout=300s
+
+monitoring: ## install Prometheus + Grafana and the app's dashboard
+	helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+	helm repo update
+	helm upgrade --install kube-prom prometheus-community/kube-prometheus-stack \
+	  --namespace monitoring --create-namespace \
+	  --set grafana.adminPassword=admin \
+	  --set prometheus.prometheusSpec.serviceMonitorSelectorNilUsesHelmValues=false \
+	  --set prometheus.prometheusSpec.retention=2h \
+	  --set alertmanager.enabled=false --wait --timeout 10m
+	kubectl apply -f k8s/servicemonitor.yaml -f k8s/grafana-dashboard.yaml
+
+keda: ## install KEDA and scale on request rate instead of CPU
+	helm repo add kedacore https://kedacore.github.io/charts
+	helm repo update
+	helm upgrade --install keda kedacore/keda --namespace keda --create-namespace --wait
+	-kubectl delete -f k8s/hpa.yaml
+	kubectl apply -f k8s/keda-scaledobject.yaml
+
+grafana: ## open Grafana (admin/admin)
+	@echo "http://localhost:3000  (admin/admin)"
+	kubectl -n monitoring port-forward svc/kube-prom-grafana 3000:80
+
+prometheus: ## open the Prometheus UI
+	@echo "http://localhost:9090"
+	kubectl -n monitoring port-forward svc/kube-prom-kube-prometheus-prometheus 9090:9090
 
 load: ## run the k6 burst test against the cluster
 	k6 run load/burst.js

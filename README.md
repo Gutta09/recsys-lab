@@ -20,7 +20,9 @@ interactions ─▶ Stage 1: candidate generation (ALS / popularity)
              Serving: FastAPI + SHAP "why this rec"
                         │
                         ▼
-             Kubernetes: 2→10 replicas, HPA on CPU, nginx ingress
+             Kubernetes: nginx ingress, 2→10 replicas,
+                         KEDA scaling on request rate,
+                         Prometheus + Grafana
 ```
 
 ## Results
@@ -110,6 +112,8 @@ Unknown users fall back to the popularity baseline and are flagged
 make cluster      # kind: 1 control-plane + 2 workers
 make ingress      # nginx ingress + metrics-server
 make deploy       # build image, load into kind, apply manifests
+make monitoring   # Prometheus + Grafana + the app dashboard
+make keda         # swap CPU autoscaling for request-rate autoscaling
 make url          # smoke-test through the ingress
 ```
 
@@ -126,8 +130,18 @@ The app is then at `http://recsys.localtest.me` (resolves to 127.0.0.1, so no
 - **`maxUnavailable: 0`** — a new model version never costs capacity mid-rollout.
 - **Hardened pods** — non-root, read-only root filesystem, all capabilities
   dropped, `RuntimeDefault` seccomp.
-- **HPA**, 2→10 replicas at 60% CPU, with fast scale-up and a 5-minute
-  scale-down window because bursty traffic tends to come back.
+- **Two autoscalers, deliberately.** `hpa.yaml` scales on CPU;
+  `keda-scaledobject.yaml` scales on request rate pulled from Prometheus. Both
+  run 2→10 with fast scale-up and a 5-minute scale-down window, because bursty
+  traffic tends to come back. Apply one or the other — KEDA creates its own HPA,
+  and two HPAs on one Deployment fight and flap.
+
+### Why scale on request rate rather than CPU
+
+CPU is a *lagging* indicator. A burst fills request queues and raises latency
+before it moves average CPU, so a CPU-driven HPA only reacts once users have
+already waited. Request rate is the cause rather than the symptom, so scale-up
+starts as the burst arrives. That's the whole reason the app exposes `/metrics`.
 
 ### Verified under load
 
@@ -135,18 +149,41 @@ The app is then at `http://recsys.localtest.me` (resolves to 127.0.0.1, so no
 make load     # k6: 2 VUs → 40 VUs → back down, ~3.5 min
 ```
 
-Measured on the local cluster:
+Measured on the local cluster, once with each autoscaler:
 
-| | |
-|---|---|
-| requests | 14,259 |
-| failed | **0** (0.00%) |
-| throughput | 67.9 req/s |
-| latency p95 | 24.1 ms |
-| latency max | 119.8 ms |
-| replicas | 2 → **6** (scaled during the burst) |
+| | CPU (HPA) | request rate (KEDA) |
+|---|---|---|
+| requests | 14,259 | 14,210 |
+| failed | **0** (0.00%) | **0** (0.00%) |
+| throughput | 67.9 req/s | 67.6 req/s |
+| latency p95 | 24.1 ms | 24.8 ms |
+| latency max | 119.8 ms | 140.0 ms |
+| replicas | 2 → **6** | 2 → **6** |
 
-Watch it happen: `kubectl get hpa recsys-api -w` in a second terminal.
+The KEDA run converged on the threshold it was given — the metric settles at
+~20 req/s per pod against a `threshold: "20"`, which is the autoscaler doing
+exactly what it was asked:
+
+```
+[02:16:14] target=15156m/20  running_pods=2
+[02:16:24] target=35667m/20  running_pods=4     <- burst detected, scaling
+[02:16:44] target=26961m/20  running_pods=6
+[02:17:35] target=20576m/20  running_pods=6     <- converged at threshold
+[02:18:35] target=1112m/20   running_pods=6     <- load gone, 5-min decay begins
+```
+
+Watch it live: `kubectl get hpa keda-hpa-recsys-api -w`.
+
+### Dashboards
+
+`make monitoring` provisions a Grafana dashboard (request rate by handler, p50/p95
+latency, desired vs available replicas, error rate, CPU per pod) via a labelled
+ConfigMap, so there's no manual import step.
+
+```bash
+make grafana      # http://localhost:3000, admin/admin
+make prometheus   # http://localhost:9090
+```
 
 ## Layout
 
@@ -161,7 +198,8 @@ src/recsys/
   serving/inference.py     # two-stage read path (no web framework imports)
   serving/app.py           # FastAPI + Prometheus /metrics
 scripts/train.py           # trains, evaluates 3 models, writes the bundle
-k8s/                       # kind cluster, deployment, service, ingress, hpa
+k8s/                       # cluster, deployment, service, ingress,
+                           #   hpa | keda scaledobject, servicemonitor, dashboard
 load/burst.js              # k6 burst profile
 tests/                     # 26 tests
 ```
@@ -186,12 +224,10 @@ Ordered by how much they'd change the story:
 - **Image size — 1.3 GB.** `shap` pulls in `numba` + `llvmlite`, which dominate
   the runtime image. Making explanations an opt-in sidecar (or precomputing
   reasons at training time) would cut this by more than half.
-- **Scaling on CPU, not demand.** CPU is a lagging indicator: latency degrades
-  before average CPU moves. Scaling on request rate via KEDA reacts to the cause
-  instead of the symptom. `/metrics` is already exposed for exactly this.
-- **No Prometheus/Grafana in-cluster yet.** The app publishes metrics; nothing
-  scrapes and graphs them.
-- **Single-node kind cluster on a laptop** — the load numbers above are
-  directional, not a capacity claim.
+- **The two autoscalers haven't been compared under a *sharp* spike.** Both
+  reached 6 replicas on this ramp. The interesting experiment — where CPU should
+  visibly lag — is a step function, not a 15-second ramp.
+- **Local kind cluster on a laptop** — the load numbers above are directional,
+  not a capacity claim.
 - **MLflow is wired but optional** (`--mlflow`); there's no model registry
   driving deploys yet.

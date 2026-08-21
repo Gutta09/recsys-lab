@@ -1,0 +1,17 @@
+# Tells the Prometheus Operator to scrape the API's /metrics endpoint.
+# Without this, the app publishes metrics that nothing collects — and KEDA has
+# nothing to scale on.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: recsys-api
+  labels:
+    app: recsys-api
+spec:
+  selector:
+    matchLabels:
+      app: recsys-api
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s

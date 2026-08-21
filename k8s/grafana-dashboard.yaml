@@ -1,0 +1,87 @@
+# Auto-provisioned Grafana dashboard. The kube-prometheus-stack Grafana runs a
+# sidecar that watches for ConfigMaps carrying the grafana_dashboard label and
+# loads them, so this needs no manual import step.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: recsys-dashboard
+  namespace: monitoring
+  labels:
+    grafana_dashboard: "1"
+data:
+  recsys.json: |
+    {
+      "title": "recsys-lab — inference API",
+      "uid": "recsys-api",
+      "timezone": "browser",
+      "refresh": "10s",
+      "time": { "from": "now-30m", "to": "now" },
+      "panels": [
+        {
+          "type": "timeseries",
+          "title": "Request rate (req/s)",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "reqps" } },
+          "targets": [
+            {
+              "expr": "sum(rate(http_requests_total{job=\"recsys-api\"}[1m])) by (handler)",
+              "legendFormat": "{{handler}}"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Latency (seconds)",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+          "fieldConfig": { "defaults": { "unit": "s" } },
+          "targets": [
+            {
+              "expr": "histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{job=\"recsys-api\"}[1m])) by (le))",
+              "legendFormat": "p95"
+            },
+            {
+              "expr": "histogram_quantile(0.50, sum(rate(http_request_duration_seconds_bucket{job=\"recsys-api\"}[1m])) by (le))",
+              "legendFormat": "p50"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Replicas (KEDA scaling on request rate)",
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+          "targets": [
+            {
+              "expr": "sum(kube_deployment_status_replicas_available{deployment=\"recsys-api\"})",
+              "legendFormat": "available"
+            },
+            {
+              "expr": "sum(kube_deployment_spec_replicas{deployment=\"recsys-api\"})",
+              "legendFormat": "desired"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "Error rate (non-2xx share)",
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+          "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0 } },
+          "targets": [
+            {
+              "expr": "sum(rate(http_requests_total{job=\"recsys-api\",status!~\"2..\"}[1m])) / clamp_min(sum(rate(http_requests_total{job=\"recsys-api\"}[1m])), 0.001)",
+              "legendFormat": "error rate"
+            }
+          ]
+        },
+        {
+          "type": "timeseries",
+          "title": "CPU per pod (cores)",
+          "gridPos": { "h": 8, "w": 24, "x": 0, "y": 16 },
+          "targets": [
+            {
+              "expr": "sum(rate(container_cpu_usage_seconds_total{pod=~\"recsys-api-.*\",container=\"api\"}[1m])) by (pod)",
+              "legendFormat": "{{pod}}"
+            }
+          ]
+        }
+      ]
+    }
