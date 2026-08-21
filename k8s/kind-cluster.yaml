@@ -1,0 +1,26 @@
+# Local cluster for the whole stack: API + Prometheus + Grafana.
+#
+# The control-plane node is labelled ingress-ready and publishes 80/443 to the
+# host so the nginx ingress controller can serve http://recsys.localtest.me
+# directly from the laptop. localtest.me resolves to 127.0.0.1 publicly, which
+# avoids touching /etc/hosts.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: recsys
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 80
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 443
+        protocol: TCP
+  - role: worker
+  - role: worker

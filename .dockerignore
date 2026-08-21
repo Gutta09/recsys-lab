@@ -1,0 +1,25 @@
+# Keep the build context small and the image reproducible.
+# NOTE: models/ is deliberately NOT ignored — the trained bundle ships in the image.
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ipynb_checkpoints/
+
+data/
+notebooks/
+reports/
+mlruns/
+tests/
+scripts/
+k8s/
+load/
+
+.git/
+.gitignore
+.github/
+*.md
+!README.md
+.DS_Store

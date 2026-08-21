@@ -28,7 +28,7 @@ def _genre_multihot(movies: pd.DataFrame) -> pd.DataFrame:
     """movies['genres'] like 'Action|Comedy' -> multi-hot columns g_Action, ..."""
     genres = movies["genres"].fillna("").str.get_dummies(sep="|")
     genres.columns = [f"{GENRE_PREFIX}{c}" for c in genres.columns]
-    genres.index = movies["movieId"].to_numpy()
+    genres.index = pd.Index(movies["movieId"].to_numpy(), name="movieId")
     # Drop MovieLens' "(no genres listed)" placeholder column if present.
     drop = [c for c in genres.columns if "no genres listed" in c.lower()]
     return genres.drop(columns=drop, errors="ignore")
@@ -52,6 +52,9 @@ def build_item_features(ratings: pd.DataFrame, movies: pd.DataFrame) -> pd.DataF
     feats["item_year"] = feats["item_year"].fillna(feats["item_year"].median())
     genre_cols = [c for c in feats.columns if c.startswith(GENRE_PREFIX)]
     feats[genre_cols] = feats[genre_cols].fillna(0)
+    # An outer join over differing indexes drops the name, which silently breaks
+    # the downstream merge on "movieId".
+    feats.index.name = "movieId"
     return feats
 
 

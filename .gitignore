@@ -1,9 +1,12 @@
-# Data & models (too big / regenerable)
+# Data & models (too big / regenerable — rebuild with `make train`)
 data/raw/
 data/processed/
 models/*.pkl
 models/*.txt
 models/*.bin
+models/*.joblib
+models/*.parquet
+models/metadata.json
 mlruns/
 
 # Python

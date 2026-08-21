@@ -1,0 +1,38 @@
+# CPU-based autoscaling — the baseline. Inference is CPU-bound here (ALS dot
+# products + LightGBM tree traversal + SHAP), so CPU is a defensible signal.
+#
+# Its weakness, and the reason k8s/keda-scaledobject.yaml exists alongside it:
+# CPU is a *lagging* indicator. A traffic spike raises latency before it raises
+# average CPU, so scale-up starts after users have already waited. Scaling on
+# request rate reacts to the cause instead of the symptom.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: recsys-api
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: recsys-api
+  minReplicas: 2
+  maxReplicas: 10
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 60
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - type: Percent
+          value: 100        # allow doubling
+          periodSeconds: 15
+    scaleDown:
+      stabilizationWindowSeconds: 300   # decay slowly; bursty traffic returns
+      policies:
+        - type: Pods
+          value: 1
+          periodSeconds: 60
